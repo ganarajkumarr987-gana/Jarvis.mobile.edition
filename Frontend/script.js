@@ -1,6 +1,6 @@
 // ===== 1. SETTINGS & STATUS INITIALIZATION =====
 let API_KEY = (localStorage.getItem('jarvis_key') || localStorage.getItem('gemini_api_key') || '').trim();
-let SELECTED_MODEL = localStorage.getItem('jarvis_model') || 'gemini-2.5-flash';
+let SELECTED_MODEL = localStorage.getItem('jarvis_model') || 'gemini-3.8-flash';
 let SPEAK_ENABLED = localStorage.getItem('jarvis_speak') !== 'false';
 
 const brainStatusEl = document.getElementById('brain-status');
