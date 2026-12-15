@@ -314,3 +314,8 @@ dialog button {
   }
   }
 
+header, header button, #settings-btn, .settings-btn {
+  position: relative;
+  z-index: 9999 !important;
+  pointer-events: auto !important;
+}
