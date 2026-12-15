@@ -1,25 +1,79 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>J.A.R.V.I.S. Mobile Edition</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080d18">
+  <meta name="description" content="Personal J.A.R.V.I.S mobile AI assistant">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>J.A.R.V.I.S — Mobile Edition</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./assets/jarvis-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <div class="container">
-    <div class="arc-reactor" id="reactor"></div>
-    <h1>J.A.R.V.I.S.</h1>
-    <p id="status">Tap the microphone and speak...</p>
+  <main class="app-shell">
+    <header class="topbar">
+      <div><div class="eyebrow">PERSONAL AI SYSTEM</div><h1>J.A.R.V.I.S</h1><p class="subhead">MOBILE EDITION</p></div>
+      <div class="top-actions">
+        <span class="ready"><i></i> READY</span>
+        <button class="icon-btn" id="wake-btn" title="Toggle Hey Jarvis listening" aria-label="Toggle wake word">🎙</button>
+        <button class="icon-btn" id="settings-btn" title="Settings" aria-label="Settings">⚙</button>
+      </div>
+    </header>
 
-    <div class="chat-box">
-      <p><strong>You:</strong> <span id="user-text">—</span></p>
-      <p><strong>Jarvis:</strong> <span id="jarvis-text">Systems online. How can I help?</span></p>
-    </div>
+    <section class="core-panel">
+      <div class="orb-wrap" id="orb"><div class="orb-ring ring-a"></div><div class="orb-ring ring-b"></div><div class="orb-core"><span>J</span></div></div>
+      <div class="core-status" id="system-status">SYSTEM READY</div>
+      <div class="wake-status" id="wake-status">WAKE: OFF · Tap mic to enable</div>
+    </section>
 
-    <button id="mic-btn" aria-label="Activate Microphone">🎤 Speak</button>
-  </div>
+    <section class="status-grid" aria-label="System status">
+      <div class="status-card"><span>AI BRAIN</span><b id="brain-status">NOT CONNECTED</b></div>
+      <div class="status-card"><span>VOICE</span><b id="voice-status">READY</b></div>
+      <div class="status-card"><span>MEMORY</span><b id="memory-status">LOCAL</b></div>
+      <div class="status-card"><span>NETWORK</span><b id="network-status">CHECKING</b></div>
+    </section>
 
-  <script src="script.js"></script>
+    <section class="chat-panel">
+      <div class="section-heading"><div><span class="eyebrow">COMMUNICATION</span><h2>Command Console</h2></div><button class="text-btn" id="clear-btn">CLEAR CHAT</button></div>
+      <div id="chat" class="chat-log" aria-live="polite"><div class="message ai"><b>J.A.R.V.I.S</b><p>Systems online, Boss. Ask me something or use the microphone.</p></div></div>
+      <form id="command-form" class="command-form">
+        <textarea id="msg" rows="2" placeholder="Type a command for J.A.R.V.I.S…" aria-label="Your message"></textarea>
+        <div class="command-actions">
+          <button type="button" class="secondary-btn" id="mic-btn">🎙 Speak</button>
+          <button type="button" class="secondary-btn" id="cam-btn">📷 Vision</button>
+          <button type="submit" class="primary-btn" id="send">SEND ↗</button>
+        </div>
+        <input type="file" id="img-input" accept="image/*" capture="environment" hidden>
+      </form>
+    </section>
+
+    <section class="quick-tools">
+      <div class="section-heading"><div><span class="eyebrow">THE HANDS</span><h2>Quick Tools</h2></div></div>
+      <div class="tool-grid">
+        <button data-command="What is the time?">🕒<span>Time</span></button>
+        <button data-command="What is the weather?">🌦<span>Weather</span></button>
+        <button data-command="Tell me a joke">😂<span>Joke</span></button>
+        <button data-command="Give me a daily quote">💡<span>Quote</span></button>
+        <button data-command="What is Bitcoin price?">₿<span>Bitcoin</span></button>
+        <button data-command="Open YouTube">▶<span>YouTube</span></button>
+      </div>
+    </section>
+    <footer>J.A.R.V.I.S MOBILE EDITION <span>·</span> BUILT FOR YOUR DEVICE</footer>
+  </main>
+
+  <dialog id="settings-dialog" class="settings-dialog">
+    <form method="dialog" class="dialog-head"><div><span class="eyebrow">CONFIGURATION</span><h2>System Settings</h2></div><button class="icon-btn" aria-label="Close">✕</button></form>
+    <label for="api-key">Gemini API key</label>
+    <input id="api-key" type="password" autocomplete="off" placeholder="Paste your Gemini API key">
+    <p class="hint">Stored only in this browser's local storage. For a public deployment, a server-side proxy is safer. Never commit your key to GitHub.</p>
+    <label for="model-name">Gemini model</label>
+    <input id="model-name" value="gemini-2.5-flash" autocomplete="off">
+    <label class="toggle-row"><input type="checkbox" id="speak-toggle" checked> Speak replies aloud</label>
+    <div class="dialog-actions"><button type="button" class="danger-btn" id="remove-key">Remove API key</button><button class="primary-btn" id="save-settings" type="button">SAVE SETTINGS</button></div>
+  </dialog>
+  <script src="./script.js" defer></script>
 </body>
 </html>
