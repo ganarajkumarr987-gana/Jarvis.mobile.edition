@@ -1,1 +1,117 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d18">
+  <title>J.A.R.V.I.S Mobile Edition</title>
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./style.css">
+</head>
+
+<body>
+  <main class="app-shell">
+
+    <header class="topbar">
+      <div>
+        <h1>J.A.R.V.I.S</h1>
+        <p>PERSONAL AI ASSISTANT</p>
+      </div>
+      <button id="settings-btn">⚙️</button>
+    </header>
+
+    <section class="core-panel">
+      <div class="orb" id="orb">
+        <span>J</span>
+      </div>
+      <h3 id="system-status">SYSTEM READY</h3>
+      <p>YOUR PERSONAL AI SYSTEM</p>
+    </section>
+
+    <section class="status-grid">
+      <div class="status-card">
+        <span>AI BRAIN</span>
+        <b id="brain-status">NOT CONNECTED</b>
+      </div>
+      <div class="status-card">
+        <span>VOICE</span>
+        <b id="voice-status">READY</b>
+      </div>
+      <div class="status-card">
+        <span>MEMORY</span>
+        <b>LOCAL</b>
+      </div>
+      <div class="status-card">
+        <span>NETWORK</span>
+        <b id="network-status">ONLINE</b>
+      </div>
+    </section>
+
+    <section class="chat-panel">
+      <h2>Command Console</h2>
+
+      <div id="chat" class="chat-log">
+        <div class="message ai">
+          <b>J.A.R.V.I.S</b>
+          <p>Systems online, Boss. How can I help you?</p>
+        </div>
+      </div>
+
+      <form id="command-form">
+        <textarea id="msg"
+          placeholder="Type your command here..."></textarea>
+
+        <div class="command-actions">
+          <button type="button" id="mic-btn">🎙 Speak</button>
+          <button type="button" id="cam-btn">📷 Camera</button>
+          <button type="submit">SEND ↗</button>
+        </div>
+
+        <input type="file" id="img-input"
+          accept="image/*" hidden>
+      </form>
+    </section>
+
+    <section class="quick-tools">
+      <h2>Quick Tools</h2>
+
+      <div class="tool-grid">
+        <button data-command="What is the time?">🕒 Time</button>
+        <button data-command="Tell me a joke">😂 Joke</button>
+        <button data-command="Give me a quote">💡 Quote</button>
+        <button data-command="Open YouTube">▶ YouTube</button>
+        <button data-command="What is today's date?">📅 Date</button>
+        <button data-command="Flip a coin">🪙 Coin</button>
+      </div>
+    </section>
+
+    <footer>J.A.R.V.I.S MOBILE EDITION</footer>
+  </main>
+
+  <dialog id="settings-dialog">
+    <h2>J.A.R.V.I.S Settings</h2>
+
+    <label for="api-key">Gemini API Key</label>
+    <input id="api-key" type="password"
+      placeholder="Enter your API key">
+
+    <label for="model-name">AI Model</label>
+    <input id="model-name"
+      value="gemini-2.5-flash">
+
+    <label>
+      <input type="checkbox" id="speak-toggle" checked>
+      Speak replies
+    </label>
+
+    <button type="button" id="save-settings">SAVE</button>
+    <button type="button" id="remove-key">REMOVE KEY</button>
+    <button type="button" id="close-settings">CLOSE</button>
+  </dialog>
+
+  <script src="./script.js" defer></script>
+</body>
+</html>
+
