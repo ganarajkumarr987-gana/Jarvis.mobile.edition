@@ -117,3 +117,21 @@ function speak(t) {
   u.onerror = () => { isSpeaking = false; };
   speechSynthesis.speak(u);
 }
+let API_KEY = localStorage.getItem('jarvis_key') || localStorage.getItem('gemini_api_key');
+if (!API_KEY) {
+  API_KEY = prompt('Enter your Gemini API Key:');
+  if (API_KEY) {
+    localStorage.setItem('jarvis_key', API_KEY.trim());
+    localStorage.setItem('gemini_api_key', API_KEY.trim());
+  }
+}
+document.querySelectorAll('header button, #settings-btn, .settings-btn').forEach(btn => {
+  btn.onclick = () => {
+    const newKey = prompt('Update Gemini API Key:', API_KEY || '');
+    if (newKey) {
+      localStorage.setItem('jarvis_key', newKey.trim());
+      localStorage.setItem('gemini_api_key', newKey.trim());
+      location.reload();
+    }
+  };
+});
