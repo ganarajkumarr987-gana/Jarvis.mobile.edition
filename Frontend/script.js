@@ -354,9 +354,11 @@ async function askVision(base64, mime, q) {
 // ===== 8. SPEECH, TEXT-TO-SPEECH & HANDS-FREE "HEY JARVIS" =====
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let wakeEnabled = false;
+let awaitingCommand = false;
 let isSpeaking = false;
 let wakeLock = null;
 let rec = null;
+let restartTimer = null;
 
 async function keepScreenAwake(enable) {
   try {
@@ -369,46 +371,59 @@ async function keepScreenAwake(enable) {
   } catch (e) {}
 }
 
+function scheduleMicRestart(delay = 400) {
+  clearTimeout(restartTimer);
+  if (!wakeEnabled || isSpeaking) return;
+  restartTimer = setTimeout(() => {
+    if (!wakeEnabled || isSpeaking || !rec) return;
+    try {
+      rec.start();
+    } catch (e) {
+      // Retry if Chrome is still closing the previous mic session
+      scheduleMicRestart(700);
+    }
+  }, delay);
+}
+
 if (SR) {
   rec = new SR();
   rec.lang = 'en-US';
+  rec.continuous = false; // Single-utterance cycles are much more reliable on Android Chrome
   rec.interimResults = false;
-
-  function safeStartRec() {
-    if (isSpeaking) return;
-    try { rec.start(); } catch (e) {}
-  }
 
   micBtn.addEventListener('click', () => {
     if (wakeEnabled) {
       wakeEnabled = false;
+      awaitingCommand = false;
+      clearTimeout(restartTimer);
       keepScreenAwake(false);
       micBtn.innerText = '🎙 Speak';
       voiceStatusEl.innerText = 'READY';
-      try { rec.stop(); } catch (e) {}
+      try { rec.abort(); } catch (e) {}
       setSystemState('IDLE');
       return;
     }
-    rec.continuous = false;
-    safeStartRec();
+    awaitingCommand = true;
+    try { rec.start(); } catch (e) {}
     setSystemState('LISTENING');
   });
 
   orbEl.addEventListener('click', () => {
     wakeEnabled = !wakeEnabled;
+    awaitingCommand = false;
     if (wakeEnabled) {
-      rec.continuous = true;
       keepScreenAwake(true);
       micBtn.innerText = '🟢 Wake ON';
       voiceStatusEl.innerText = 'WAKE ACTIVE';
-      safeStartRec();
       setSystemState('IDLE');
-      addMessage('J.A.R.V.I.S', 'Hands-free wake mode enabled. Say "Hey Jarvis" followed by your command.', 'ai');
+      addMessage('J.A.R.V.I.S', 'Hands-free wake mode enabled. Say "Hey Jarvis" anytime.', 'ai');
+      scheduleMicRestart(200);
     } else {
+      clearTimeout(restartTimer);
       keepScreenAwake(false);
       micBtn.innerText = '🎙 Speak';
       voiceStatusEl.innerText = 'READY';
-      try { rec.stop(); } catch (e) {}
+      try { rec.abort(); } catch (e) {}
       setSystemState('IDLE');
     }
   });
@@ -419,6 +434,16 @@ if (SR) {
     if (!transcript) return;
 
     if (wakeEnabled) {
+      // If JARVIS already replied "Yes Boss?", treat the next spoken phrase directly as the command
+      if (awaitingCommand) {
+        awaitingCommand = false;
+        const cleaned = transcript.replace(/^(?:hey|hi|ok)?\s*jarvis\b[, ]*/i, '').trim() || transcript;
+        addMessage('YOU', cleaned, 'user');
+        processCommand(cleaned);
+        return;
+      }
+
+      // Match "Hey Jarvis", "Hi Jarvis", "OK Jarvis", or "Jarvis"
       const match = transcript.match(/\b(?:hey|hi|ok)?\s*jarvis\b[, ]*(.*)/i);
       if (match) {
         const cmd = (match[1] || '').trim();
@@ -426,11 +451,13 @@ if (SR) {
           addMessage('YOU', cmd, 'user');
           processCommand(cmd);
         } else {
+          awaitingCommand = true;
           setSystemState('LISTENING');
           speak('Yes Boss?');
         }
       }
     } else {
+      awaitingCommand = false;
       addMessage('YOU', transcript, 'user');
       processCommand(transcript);
     }
@@ -438,16 +465,16 @@ if (SR) {
 
   rec.onend = () => {
     if (wakeEnabled && !isSpeaking) {
-      setTimeout(safeStartRec, 300);
+      scheduleMicRestart(350);
     } else if (!wakeEnabled) {
       setSystemState('IDLE');
     }
   };
 
   rec.onerror = (e) => {
-    if (wakeEnabled && e.error !== 'not-allowed') {
-      setTimeout(safeStartRec, 800);
-    } else {
+    if (wakeEnabled && e.error !== 'not-allowed' && e.error !== 'service-not-allowed') {
+      scheduleMicRestart(600);
+    } else if (!wakeEnabled) {
       setSystemState('IDLE');
     }
   };
@@ -460,26 +487,67 @@ function loadVoices() { voices = speechSynthesis.getVoices(); }
 loadVoices();
 speechSynthesis.onvoiceschanged = loadVoices;
 
+function finishSpeaking() {
+  if (!isSpeaking) return;
+  isSpeaking = false;
+  if (wakeEnabled) {
+    setSystemState(awaitingCommand ? 'LISTENING' : 'IDLE');
+    scheduleMicRestart(450);
+  }
+}
+
 function speak(text) {
-  if (!SPEAK_ENABLED || !('speechSynthesis' in window)) return;
+  if (!SPEAK_ENABLED || !('speechSynthesis' in window)) {
+    finishSpeaking();
+    return;
+  }
+  clearTimeout(restartTimer);
+  try { rec?.abort(); } catch (e) {}
   speechSynthesis.cancel();
   isSpeaking = true;
-  const u = new SpeechSynthesisUtterance(text);
+
+  // Strip markdown symbols (** or *) so JARVIS speaks cleanly
+  const cleanText = text.replace(/[*#_`]/g, '');
+  const u = new SpeechSynthesisUtterance(cleanText);
   u.rate = 1.05;
   u.pitch = 0.85;
   const v = voices.find(v => v.lang.startsWith('en'));
   if (v) u.voice = v;
 
+  // Failsafe timer in case Android Chrome fails to fire u.onend
+  const fallbackMs = Math.min(Math.max(cleanText.length * 75, 2500), 15000);
+  const speakGuard = setTimeout(finishSpeaking, fallbackMs);
+
   u.onend = () => {
-    isSpeaking = false;
-    if (wakeEnabled && rec) {
-      setSystemState('IDLE');
-      try { rec.start(); } catch (e) {}
-    }
+    clearTimeout(speakGuard);
+    finishSpeaking();
   };
-  u.onerror = () => { isSpeaking = false; };
+  u.onerror = () => {
+    clearTimeout(speakGuard);
+    finishSpeaking();
+  };
   speechSynthesis.speak(u);
 }
+
+// ===== 9. FORM SUBMIT & QUICK TOOLS =====
+commandForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = inputEl.value.trim();
+  if (!text) return;
+  addMessage('YOU', text, 'user');
+  inputEl.value = '';
+  processCommand(text);
+});
+
+document.querySelectorAll('.tool-grid button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const cmd = btn.getAttribute('data-command');
+    if (!cmd) return;
+    addMessage('YOU', cmd, 'user');
+    processCommand(cmd);
+  });
+});
+
 
 // ===== 9. FORM SUBMIT & QUICK TOOLS =====
 commandForm.addEventListener('submit', (e) => {
