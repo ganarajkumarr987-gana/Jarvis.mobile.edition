@@ -53,7 +53,8 @@ if (settingsBtn && settingsDialog) {
 
   saveSettingsBtn.addEventListener('click', () => {
     API_KEY = apiKeyInput.value.trim();
-    SELECTED_MODEL = modelNameInput.value.trim() || 'gemini-2.5-flash';
+        SELECTED_MODEL = modelNameInput.value.trim() || 'gemini-3.8-flash';
+    
     SPEAK_ENABLED = speakToggle.checked;
 
     if (API_KEY) {
@@ -243,6 +244,8 @@ async function callGemini(promptText) {
   }
   throw lastErr;
 }
+   brainStatusEl.innerText = 'ONLINE (' + m + ')';
+   return data.candidates[0].content.parts[0].text;
 
 async function processCommand(text) {
   setSystemState('THINKING');
@@ -279,6 +282,7 @@ imgInput.addEventListener('change', () => {
   };
   reader.readAsDataURL(file);
 });
+  const modelsToTry = [...new Set([SELECTED_MODEL, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])];
 
 async function askVision(base64, mime, q) {
   if (!API_KEY) {
