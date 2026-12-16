@@ -24,9 +24,9 @@ const saveSettingsBtn = document.getElementById('save-settings');
 const removeKeyBtn = document.getElementById('remove-key');
 const closeSettingsBtn = document.getElementById('close-settings');
 
-function updateBrainUI() {
+function updateBrainUI(modelLabel = '') {
   if (API_KEY) {
-    brainStatusEl.innerText = 'ONLINE';
+    brainStatusEl.innerText = modelLabel ? `ONLINE (${modelLabel})` : 'ONLINE';
     brainStatusEl.style.color = '#00ff88';
   } else {
     brainStatusEl.innerText = 'NOT CONNECTED';
@@ -53,8 +53,7 @@ if (settingsBtn && settingsDialog) {
 
   saveSettingsBtn.addEventListener('click', () => {
     API_KEY = apiKeyInput.value.trim();
-        SELECTED_MODEL = modelNameInput.value.trim() || 'gemini-3.8-flash';
-    
+    SELECTED_MODEL = modelNameInput.value.trim() || 'gemini-3.8-flash';
     SPEAK_ENABLED = speakToggle.checked;
 
     if (API_KEY) {
@@ -208,44 +207,72 @@ async function handleTools(text) {
   return null;
 }
 
-// ===== 5. GEMINI BRAIN =====
-async function callGemini(promptText) {
+// ===== 5. FETCH WITH TIMEOUT HELPER =====
+async function fetchWithTimeout(url, options, timeoutMs = 12000) {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    clearTimeout(id);
+    return response;
+  } catch (err) {
+    clearTimeout(id);
+    if (err.name === 'AbortError') {
+      throw new Error('Request timed out (slow network or API delay).');
+    }
+    throw err;
+  }
+}
+
+// ===== 6. GEMINI BRAIN =====
+async function callGemini(promptText, statusPara) {
   if (!API_KEY) {
-    throw new Error('API key missing. Tap the ⚙️ gear icon at the top right to enter your Gemini API key.');
+    throw new Error('API key missing. Tap ⚙️ Settings and enter your Gemini API key.');
   }
 
-  const modelsToTry = [...new Set([SELECTED_MODEL, 'gemini-2.5-flash', 'gemini-2.0-flash'])];
-  const contents = MEMORY.slice(-12).map(m => ({ role: m.role, parts: [{ text: m.text }] }));
+  const modelsToTry = [...new Set([SELECTED_MODEL, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])];
+  const contents = MEMORY.slice(-10).map(m => ({ role: m.role, parts: [{ text: m.text }] }));
   contents.push({ role: 'user', parts: [{ text: promptText }] });
 
   let lastErr;
   for (const m of modelsToTry) {
+    if (statusPara) statusPara.innerText = `Connecting to ${m}...`;
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${API_KEY}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: 'You are J.A.R.V.I.S, a sharp, concise, helpful personal AI assistant. Address the user as Boss.' }]
-          },
-          contents
-        })
-      });
+      const res = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(API_KEY)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: 'You are J.A.R.V.I.S, a sharp, concise, helpful personal AI assistant. Address the user as Boss.' }]
+            },
+            contents
+          })
+        },
+        12000
+      );
+
       const data = await res.json();
-      if (data.error) {
-        lastErr = new Error(data.error.message);
+      if (!res.ok || data.error) {
+        lastErr = new Error(data.error?.message || `HTTP ${res.status}`);
         continue;
       }
-      brainStatusEl.innerText = 'ONLINE';
-      return data.candidates[0].content.parts[0].text;
+
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) {
+        lastErr = new Error('Empty response from model.');
+        continue;
+      }
+
+      updateBrainUI(m);
+      return text;
     } catch (e) {
       lastErr = e;
     }
   }
-  throw lastErr;
+  throw lastErr || new Error('All Gemini models failed to respond.');
 }
-   brainStatusEl.innerText = 'ONLINE (' + m + ')';
-   return data.candidates[0].content.parts[0].text;
 
 async function processCommand(text) {
   setSystemState('THINKING');
@@ -254,7 +281,7 @@ async function processCommand(text) {
   try {
     let reply = await handleTools(text);
     if (!reply) {
-      reply = await callGemini(text);
+      reply = await callGemini(text, replyPara);
     }
     MEMORY.push({ role: 'user', text });
     MEMORY.push({ role: 'model', text: reply });
@@ -267,7 +294,7 @@ async function processCommand(text) {
   setSystemState('IDLE');
 }
 
-// ===== 6. VISION (CAMERA) =====
+// ===== 7. VISION (CAMERA) =====
 camBtn.addEventListener('click', () => imgInput.click());
 imgInput.addEventListener('change', () => {
   const file = imgInput.files[0];
@@ -282,7 +309,6 @@ imgInput.addEventListener('change', () => {
   };
   reader.readAsDataURL(file);
 });
-  const modelsToTry = [...new Set([SELECTED_MODEL, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])];
 
 async function askVision(base64, mime, q) {
   if (!API_KEY) {
@@ -291,21 +317,25 @@ async function askVision(base64, mime, q) {
   }
   setSystemState('THINKING');
   const replyPara = addMessage('J.A.R.V.I.S', 'Analyzing image...', 'ai');
-  const modelsToTry = [...new Set([SELECTED_MODEL, 'gemini-2.5-flash', 'gemini-2.0-flash'])];
+  const modelsToTry = [...new Set([SELECTED_MODEL, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])];
 
   let lastErr;
   for (const m of modelsToTry) {
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${API_KEY}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: q }, { inline_data: { mime_type: mime, data: base64 } }] }]
-        })
-      });
+      const res = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(API_KEY)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: q }, { inline_data: { mime_type: mime, data: base64 } }] }]
+          })
+        },
+        15000
+      );
       const data = await res.json();
-      if (data.error) {
-        lastErr = new Error(data.error.message);
+      if (!res.ok || data.error) {
+        lastErr = new Error(data.error?.message || `HTTP ${res.status}`);
         continue;
       }
       const reply = data.candidates[0].content.parts[0].text;
@@ -317,11 +347,11 @@ async function askVision(base64, mime, q) {
       lastErr = e;
     }
   }
-  replyPara.innerText = 'ERROR: ' + lastErr.message;
+  replyPara.innerText = 'ERROR: ' + (lastErr?.message || 'Vision analysis failed.');
   setSystemState('IDLE');
 }
 
-// ===== 7. SPEECH, TEXT-TO-SPEECH & HANDS-FREE "HEY JARVIS" =====
+// ===== 8. SPEECH, TEXT-TO-SPEECH & HANDS-FREE "HEY JARVIS" =====
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let wakeEnabled = false;
 let isSpeaking = false;
@@ -349,7 +379,6 @@ if (SR) {
     try { rec.start(); } catch (e) {}
   }
 
-  // Single tap Speak: listens once; Double-tap or say "enable wake mode": hands-free "Hey Jarvis"
   micBtn.addEventListener('click', () => {
     if (wakeEnabled) {
       wakeEnabled = false;
@@ -365,7 +394,6 @@ if (SR) {
     setSystemState('LISTENING');
   });
 
-  // Tap the glowing J orb to toggle Hands-Free "Hey Jarvis" Wake Mode
   orbEl.addEventListener('click', () => {
     wakeEnabled = !wakeEnabled;
     if (wakeEnabled) {
@@ -453,7 +481,7 @@ function speak(text) {
   speechSynthesis.speak(u);
 }
 
-// ===== 8. FORM SUBMIT & QUICK TOOLS =====
+// ===== 9. FORM SUBMIT & QUICK TOOLS =====
 commandForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const text = inputEl.value.trim();
@@ -471,4 +499,4 @@ document.querySelectorAll('.tool-grid button').forEach(btn => {
     processCommand(cmd);
   });
 });
-                        
+                                               
