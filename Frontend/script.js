@@ -207,92 +207,133 @@ async function handleTools(text) {
   return null;
 }
 
-// ===== 5. FETCH WITH TIMEOUT HELPER =====
-async function fetchWithTimeout(url, options, timeoutMs = 12000) {
+
+// ===== 5. FETCH WITH TIMEOUT =====
+async function fetchWithTimeout(url, options, timeoutMs = 45000) {
   const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
-    clearTimeout(id);
-    return response;
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal
+    });
   } catch (err) {
-    clearTimeout(id);
     if (err.name === 'AbortError') {
-      throw new Error('Request timed out (slow network or API delay).');
+      throw new Error('Request timed out. Check your internet and try again.');
     }
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-// ===== 6. GEMINI BRAIN =====
+// ===== 6. GEMINI BRAIN WITH STREAMING =====
 async function callGemini(promptText, statusPara) {
   if (!API_KEY) {
-    throw new Error('API key missing. Tap ⚙️ Settings and enter your Gemini API key.');
+    throw new Error('Please add your Gemini API key in Settings.');
   }
 
-  const modelsToTry = [...new Set([SELECTED_MODEL, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])];
-  const contents = MEMORY.slice(-10).map(m => ({ role: m.role, parts: [{ text: m.text }] }));
-  contents.push({ role: 'user', parts: [{ text: promptText }] });
+  const model = SELECTED_MODEL || 'gemini-3.8-flash';
 
-  let lastErr;
-  for (const m of modelsToTry) {
-    if (statusPara) statusPara.innerText = `Connecting to ${m}...`;
+  // Send only the latest 8 messages to reduce request size.
+  const contents = MEMORY.slice(-8).map(m => ({
+    role: m.role === 'model' ? 'model' : 'user',
+    parts: [{ text: m.text }]
+  }));
+
+  contents.push({
+    role: 'user',
+    parts: [{ text: promptText }]
+  });
+
+  const url =
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
+
+  const response = await fetchWithTimeout(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': API_KEY
+    },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{
+          text: 'You are J.A.R.V.I.S, a helpful, fast and concise personal AI assistant. Address the user as Boss.'
+        }]
+      },
+      contents,
+      generationConfig: {
+        maxOutputTokens: 512
+      }
+    })
+  });
+
+  if (!response.ok) {
+    let message = `Gemini API error: ${response.status}`;
+
     try {
-      const res = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(API_KEY)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: {
-              parts: [{ text: 'You are J.A.R.V.I.S, a sharp, concise, helpful personal AI assistant. Address the user as Boss.' }]
-            },
-            contents
-          })
-        },
-        12000
-      );
+      const errorData = await response.json();
+      message = errorData.error?.message || message;
+    } catch (e) {}
 
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        lastErr = new Error(data.error?.message || `HTTP ${res.status}`);
-        continue;
+    throw new Error(message);
+  }
+
+  if (!response.body) {
+    throw new Error('Streaming is not supported by this browser.');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let fullReply = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+
+    const events = buffer.split('\n\n');
+    buffer = events.pop() || '';
+
+    for (const event of events) {
+      const dataLine = event
+        .split('\n')
+        .find(line => line.startsWith('data:'));
+
+      if (!dataLine) continue;
+
+      const jsonText = dataLine.slice(5).trim();
+      if (!jsonText || jsonText === '[DONE]') continue;
+
+      try {
+        const data = JSON.parse(jsonText);
+        const parts = data.candidates?.[0]?.content?.parts || [];
+
+        for (const part of parts) {
+          if (part.text) {
+            fullReply += part.text;
+            statusPara.innerText = fullReply;
+            chatEl.scrollTop = chatEl.scrollHeight;
+          }
+        }
+      } catch (e) {
+        // Ignore incomplete stream events.
       }
-
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) {
-        lastErr = new Error('Empty response from model.');
-        continue;
-      }
-
-      updateBrainUI(m);
-      return text;
-    } catch (e) {
-      lastErr = e;
     }
   }
-  throw lastErr || new Error('All Gemini models failed to respond.');
-}
 
-async function processCommand(text) {
-  setSystemState('THINKING');
-  const replyPara = addMessage('J.A.R.V.I.S', 'Thinking...', 'ai');
-
-  try {
-    let reply = await handleTools(text);
-    if (!reply) {
-      reply = await callGemini(text, replyPara);
-    }
-    MEMORY.push({ role: 'user', text });
-    MEMORY.push({ role: 'model', text: reply });
-    saveMemory();
-    replyPara.innerText = reply;
-    speak(reply);
-  } catch (err) {
-    replyPara.innerText = 'ERROR: ' + err.message;
+  if (!fullReply.trim()) {
+    throw new Error('Gemini returned an empty response. Try again.');
   }
-  setSystemState('IDLE');
+
+  updateBrainUI(model);
+  return fullReply.trim();
 }
+
 
 // ===== 7. VISION (CAMERA) =====
 camBtn.addEventListener('click', () => imgInput.click());
