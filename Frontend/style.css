@@ -319,3 +319,12 @@ header, header button, #settings-btn, .settings-btn {
   z-index: 9999 !important;
   pointer-events: auto !important;
 }
+dialog:not([open]) {
+  display: none !important;
+  pointer-events: none !important;
+}
+button, input, textarea, #orb, #settings-btn {
+  position: relative;
+  z-index: 100 !important;
+  pointer-events: auto !important;
+}
