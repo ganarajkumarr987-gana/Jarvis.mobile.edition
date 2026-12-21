@@ -25,6 +25,7 @@ const removeKeyBtn = document.getElementById('remove-key');
 const closeSettingsBtn = document.getElementById('close-settings');
 
 function updateBrainUI(modelLabel = '') {
+  if (!brainStatusEl) return;
   if (API_KEY) {
     brainStatusEl.innerText = modelLabel ? `ONLINE (${modelLabel})` : 'ONLINE';
     brainStatusEl.style.color = '#00ff88';
@@ -35,8 +36,10 @@ function updateBrainUI(modelLabel = '') {
 }
 updateBrainUI();
 
-window.addEventListener('online', () => { networkStatusEl.innerText = 'ONLINE'; });
-window.addEventListener('offline', () => { networkStatusEl.innerText = 'OFFLINE'; });
+if (networkStatusEl) {
+  window.addEventListener('online', () => { networkStatusEl.innerText = 'ONLINE'; });
+  window.addEventListener('offline', () => { networkStatusEl.innerText = 'OFFLINE'; });
+}
 
 // ===== 2. SETTINGS MODAL CONTROLS =====
 if (settingsBtn && settingsDialog) {
@@ -51,7 +54,7 @@ if (settingsBtn && settingsDialog) {
     }
   });
 
-  saveSettingsBtn.addEventListener('click', () => {
+  saveSettingsBtn?.addEventListener('click', () => {
     API_KEY = apiKeyInput.value.trim();
     SELECTED_MODEL = modelNameInput.value.trim() || 'gemini-3.8-flash';
     SPEAK_ENABLED = speakToggle.checked;
@@ -68,7 +71,7 @@ if (settingsBtn && settingsDialog) {
     addMessage('J.A.R.V.I.S', 'Configuration updated. AI Brain is online, Boss.', 'ai');
   });
 
-  removeKeyBtn.addEventListener('click', () => {
+  removeKeyBtn?.addEventListener('click', () => {
     API_KEY = '';
     apiKeyInput.value = '';
     localStorage.removeItem('jarvis_key');
@@ -77,18 +80,25 @@ if (settingsBtn && settingsDialog) {
     addMessage('J.A.R.V.I.S', 'API key removed from local storage.', 'ai');
   });
 
-  closeSettingsBtn.addEventListener('click', () => {
+  closeSettingsBtn?.addEventListener('click', () => {
     settingsDialog.close();
   });
 }
 
 // ===== 3. MEMORY & CHAT DISPLAY =====
-let MEMORY = JSON.parse(localStorage.getItem('jarvis_memory') || '[]');
+let MEMORY = [];
+try {
+  MEMORY = JSON.parse(localStorage.getItem('jarvis_memory') || '[]');
+} catch (e) {
+  MEMORY = [];
+}
+
 function saveMemory() {
   localStorage.setItem('jarvis_memory', JSON.stringify(MEMORY));
 }
 
 function addMessage(sender, text, type) {
+  if (!chatEl) return null;
   const div = document.createElement('div');
   div.className = 'message ' + type;
   const b = document.createElement('b');
@@ -107,15 +117,15 @@ MEMORY.forEach(m => {
 });
 
 function setSystemState(state) {
-  orbEl.classList.remove('listening', 'thinking');
+  if (orbEl) orbEl.classList.remove('listening', 'thinking');
   if (state === 'LISTENING') {
-    orbEl.classList.add('listening');
-    systemStatusEl.innerText = 'LISTENING...';
+    orbEl?.classList.add('listening');
+    if (systemStatusEl) systemStatusEl.innerText = 'LISTENING...';
   } else if (state === 'THINKING') {
-    orbEl.classList.add('thinking');
-    systemStatusEl.innerText = 'PROCESSING...';
+    orbEl?.classList.add('thinking');
+    if (systemStatusEl) systemStatusEl.innerText = 'PROCESSING...';
   } else {
-    systemStatusEl.innerText = wakeEnabled ? "SAY 'HEY JARVIS'" : 'SYSTEM READY';
+    if (systemStatusEl) systemStatusEl.innerText = wakeEnabled ? "SAY 'HEY JARVIS'" : 'SYSTEM READY';
   }
 }
 
@@ -126,22 +136,18 @@ async function handleTools(text) {
   if (/\bclear memory\b|\breset memory\b/.test(t)) {
     MEMORY = [];
     saveMemory();
-    chatEl.innerHTML = '';
+    if (chatEl) chatEl.innerHTML = '';
     return 'Memory banks cleared, Boss.';
   }
-
   if (/\btime\b/.test(t)) {
     return 'The current time is ' + new Date().toLocaleTimeString() + ', Boss.';
   }
-
   if (/\bdate\b/.test(t)) {
     return "Today's date is " + new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) + ', Boss.';
   }
-
   if (t.includes('flip a coin') || t.includes('coin flip')) {
     return 'It landed on ' + (Math.random() < 0.5 ? 'Heads' : 'Tails') + ', Boss.';
   }
-
   if (t.includes('weather')) {
     return await new Promise(res => {
       navigator.geolocation.getCurrentPosition(async p => {
@@ -155,7 +161,6 @@ async function handleTools(text) {
       }, () => res('Please allow Location permission to check local weather, Boss.'));
     });
   }
-
   const timerMatch = t.match(/(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)/i);
   if (t.includes('timer') && timerMatch) {
     const amount = parseInt(timerMatch[1]);
@@ -168,7 +173,6 @@ async function handleTools(text) {
     }, amount * factor);
     return `Timer set for ${amount} ${unit}, Boss.`;
   }
-
   if (t.startsWith('translate ')) {
     const q = text.replace(/^translate\s+/i, '').trim();
     try {
@@ -179,7 +183,6 @@ async function handleTools(text) {
       return 'Translation failed, Boss.';
     }
   }
-
   if (t === 'open youtube') {
     window.open('https://youtube.com', '_blank');
     return 'Opening YouTube, Boss.';
@@ -193,7 +196,6 @@ async function handleTools(text) {
     window.open('https://www.youtube.com/results?search_query=' + encodeURIComponent(q), '_blank');
     return 'Searching YouTube for ' + q + ', Boss.';
   }
-
   if (t.includes('bitcoin') || t.includes('crypto')) {
     try {
       const r = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd,inr');
@@ -203,28 +205,26 @@ async function handleTools(text) {
       return 'Could not fetch crypto prices right now, Boss.';
     }
   }
-
   return null;
 }
-/ ===== 5. FETCH WITH TIMEOUT =====
-async function fetchWithTimeout(url, options, timeoutMs = 45000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
+// ===== 5. FETCH WITH TIMEOUT =====
+async function fetchWithTimeout(url, options, timeoutMs = 12000) {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, {
-      ...options,
-      signal: controller.signal
-    });
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    clearTimeout(id);
+    return response;
   } catch (err) {
+    clearTimeout(id);
     if (err.name === 'AbortError') {
-      throw new Error('Request timed out. Check your internet and try again.');
+      throw new Error('Request timed out (slow network or API delay).');
     }
     throw err;
-  } finally {
-    clearTimeout(timer);
   }
 }
+
 // ===== 6. GEMINI BRAIN =====
 async function callGemini(promptText, statusPara) {
   if (!API_KEY) {
@@ -287,17 +287,17 @@ async function processCommand(text) {
     MEMORY.push({ role: 'user', text });
     MEMORY.push({ role: 'model', text: reply });
     saveMemory();
-    replyPara.innerText = reply;
+    if (replyPara) replyPara.innerText = reply;
     speak(reply);
   } catch (err) {
-    replyPara.innerText = 'ERROR: ' + err.message;
+    if (replyPara) replyPara.innerText = 'ERROR: ' + err.message;
   }
   setSystemState('IDLE');
 }
 
 // ===== 7. VISION (CAMERA) =====
-camBtn.addEventListener('click', () => imgInput.click());
-imgInput.addEventListener('change', () => {
+camBtn?.addEventListener('click', () => imgInput?.click());
+imgInput?.addEventListener('change', () => {
   const file = imgInput.files[0];
   if (!file) return;
   const reader = new FileReader();
@@ -340,7 +340,7 @@ async function askVision(base64, mime, q) {
         continue;
       }
       const reply = data.candidates[0].content.parts[0].text;
-      replyPara.innerText = reply;
+      if (replyPara) replyPara.innerText = reply;
       speak(reply);
       setSystemState('IDLE');
       return;
@@ -348,10 +348,11 @@ async function askVision(base64, mime, q) {
       lastErr = e;
     }
   }
-  replyPara.innerText = 'ERROR: ' + (lastErr?.message || 'Vision analysis failed.');
+  if (replyPara) replyPara.innerText = 'ERROR: ' + (lastErr?.message || 'Vision analysis failed.');
   setSystemState('IDLE');
 }
-// ===== 8. SPEECH, TEXT-TO-SPEECH & HANDS-FREE "HEY JARVIS" =====
+
+// ===== 8. SPEECH & HANDS-FREE "HEY JARVIS" =====
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let wakeEnabled = false;
 let awaitingCommand = false;
@@ -371,62 +372,34 @@ async function keepScreenAwake(enable) {
   } catch (e) {}
 }
 
-function scheduleMicRestart(delay = 400) {
+function stopRecSafely() {
+  clearTimeout(restartTimer);
+  if (rec) {
+    rec.onresult = null;
+    rec.onend = null;
+    rec.onerror = null;
+    try { rec.abort(); } catch (e) {}
+    rec = null;
+  }
+}
+
+function scheduleMicRestart(delay = 500) {
   clearTimeout(restartTimer);
   if (!wakeEnabled || isSpeaking) return;
   restartTimer = setTimeout(() => {
-    if (!wakeEnabled || isSpeaking || !rec) return;
-    try {
-      rec.start();
-    } catch (e) {
-      // Retry if Chrome is still closing the previous mic session
-      scheduleMicRestart(700);
-    }
+    if (!wakeEnabled || isSpeaking) return;
+    startFreshRecognizer();
   }, delay);
 }
 
-if (SR) {
+function startFreshRecognizer() {
+  if (!SR || isSpeaking) return;
+  stopRecSafely();
+
   rec = new SR();
   rec.lang = 'en-US';
-  rec.continuous = false; // Single-utterance cycles are much more reliable on Android Chrome
+  rec.continuous = false;
   rec.interimResults = false;
-
-  micBtn.addEventListener('click', () => {
-    if (wakeEnabled) {
-      wakeEnabled = false;
-      awaitingCommand = false;
-      clearTimeout(restartTimer);
-      keepScreenAwake(false);
-      micBtn.innerText = '🎙 Speak';
-      voiceStatusEl.innerText = 'READY';
-      try { rec.abort(); } catch (e) {}
-      setSystemState('IDLE');
-      return;
-    }
-    awaitingCommand = true;
-    try { rec.start(); } catch (e) {}
-    setSystemState('LISTENING');
-  });
-
-  orbEl.addEventListener('click', () => {
-    wakeEnabled = !wakeEnabled;
-    awaitingCommand = false;
-    if (wakeEnabled) {
-      keepScreenAwake(true);
-      micBtn.innerText = '🟢 Wake ON';
-      voiceStatusEl.innerText = 'WAKE ACTIVE';
-      setSystemState('IDLE');
-      addMessage('J.A.R.V.I.S', 'Hands-free wake mode enabled. Say "Hey Jarvis" anytime.', 'ai');
-      scheduleMicRestart(200);
-    } else {
-      clearTimeout(restartTimer);
-      keepScreenAwake(false);
-      micBtn.innerText = '🎙 Speak';
-      voiceStatusEl.innerText = 'READY';
-      try { rec.abort(); } catch (e) {}
-      setSystemState('IDLE');
-    }
-  });
 
   rec.onresult = (e) => {
     if (isSpeaking) return;
@@ -434,7 +407,6 @@ if (SR) {
     if (!transcript) return;
 
     if (wakeEnabled) {
-      // If JARVIS already replied "Yes Boss?", treat the next spoken phrase directly as the command
       if (awaitingCommand) {
         awaitingCommand = false;
         const cleaned = transcript.replace(/^(?:hey|hi|ok)?\s*jarvis\b[, ]*/i, '').trim() || transcript;
@@ -443,7 +415,6 @@ if (SR) {
         return;
       }
 
-      // Match "Hey Jarvis", "Hi Jarvis", "OK Jarvis", or "Jarvis"
       const match = transcript.match(/\b(?:hey|hi|ok)?\s*jarvis\b[, ]*(.*)/i);
       if (match) {
         const cmd = (match[1] || '').trim();
@@ -463,23 +434,71 @@ if (SR) {
     }
   };
 
+  rec.onerror = (e) => {
+    if (voiceStatusEl) voiceStatusEl.innerText = 'MIC: ' + e.error;
+    if (wakeEnabled && !isSpeaking && e.error !== 'not-allowed' && e.error !== 'service-not-allowed') {
+      scheduleMicRestart(700);
+    } else if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      wakeEnabled = false;
+      if (micBtn) micBtn.innerText = '🎙 Speak';
+      setSystemState('IDLE');
+    }
+  };
+
   rec.onend = () => {
     if (wakeEnabled && !isSpeaking) {
-      scheduleMicRestart(350);
+      scheduleMicRestart(450);
     } else if (!wakeEnabled) {
       setSystemState('IDLE');
     }
   };
 
-  rec.onerror = (e) => {
-    if (wakeEnabled && e.error !== 'not-allowed' && e.error !== 'service-not-allowed') {
-      scheduleMicRestart(600);
-    } else if (!wakeEnabled) {
+  try {
+    rec.start();
+    if (voiceStatusEl) voiceStatusEl.innerText = wakeEnabled ? 'WAKE ACTIVE' : 'LISTENING';
+  } catch (err) {
+    if (voiceStatusEl) voiceStatusEl.innerText = 'RETRYING MIC';
+    scheduleMicRestart(800);
+  }
+}
+
+if (SR) {
+  micBtn?.addEventListener('click', () => {
+    if (wakeEnabled) {
+      wakeEnabled = false;
+      awaitingCommand = false;
+      keepScreenAwake(false);
+      stopRecSafely();
+      micBtn.innerText = '🎙 Speak';
+      if (voiceStatusEl) voiceStatusEl.innerText = 'READY';
+      setSystemState('IDLE');
+      return;
+    }
+    awaitingCommand = true;
+    startFreshRecognizer();
+    setSystemState('LISTENING');
+  });
+
+  orbEl?.addEventListener('click', () => {
+    wakeEnabled = !wakeEnabled;
+    awaitingCommand = false;
+    if (wakeEnabled) {
+      keepScreenAwake(true);
+      if (micBtn) micBtn.innerText = '🟢 Wake ON';
+      if (voiceStatusEl) voiceStatusEl.innerText = 'WAKE ACTIVE';
+      setSystemState('IDLE');
+      addMessage('J.A.R.V.I.S', 'Hands-free wake mode enabled. Say "Hey Jarvis" anytime.', 'ai');
+      startFreshRecognizer();
+    } else {
+      keepScreenAwake(false);
+      stopRecSafely();
+      if (micBtn) micBtn.innerText = '🎙 Speak';
+      if (voiceStatusEl) voiceStatusEl.innerText = 'READY';
       setSystemState('IDLE');
     }
-  };
+  });
 } else {
-  voiceStatusEl.innerText = 'UNSUPPORTED';
+  if (voiceStatusEl) voiceStatusEl.innerText = 'UNSUPPORTED';
 }
 
 let voices = [];
@@ -492,7 +511,7 @@ function finishSpeaking() {
   isSpeaking = false;
   if (wakeEnabled) {
     setSystemState(awaitingCommand ? 'LISTENING' : 'IDLE');
-    scheduleMicRestart(450);
+    scheduleMicRestart(600);
   }
 }
 
@@ -501,12 +520,10 @@ function speak(text) {
     finishSpeaking();
     return;
   }
-  clearTimeout(restartTimer);
-  try { rec?.abort(); } catch (e) {}
+  stopRecSafely();
   speechSynthesis.cancel();
   isSpeaking = true;
 
-  // Strip markdown symbols (** or *) so JARVIS speaks cleanly
   const cleanText = text.replace(/[*#_`]/g, '');
   const u = new SpeechSynthesisUtterance(cleanText);
   u.rate = 1.05;
@@ -514,7 +531,6 @@ function speak(text) {
   const v = voices.find(v => v.lang.startsWith('en'));
   if (v) u.voice = v;
 
-  // Failsafe timer in case Android Chrome fails to fire u.onend
   const fallbackMs = Math.min(Math.max(cleanText.length * 75, 2500), 15000);
   const speakGuard = setTimeout(finishSpeaking, fallbackMs);
 
@@ -530,7 +546,7 @@ function speak(text) {
 }
 
 // ===== 9. FORM SUBMIT & QUICK TOOLS =====
-commandForm.addEventListener('submit', (e) => {
+commandForm?.addEventListener('submit', (e) => {
   e.preventDefault();
   const text = inputEl.value.trim();
   if (!text) return;
@@ -546,4 +562,4 @@ document.querySelectorAll('.tool-grid button').forEach(btn => {
     addMessage('YOU', cmd, 'user');
     processCommand(cmd);
   });
-})
+});
